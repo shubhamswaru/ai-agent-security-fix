@@ -1,3 +1,168 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><title>Approval Desk</title></head>
-<body>Approval Desk page coming in step 3.</body></html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Approval Desk</title>
+<style>
+  :root { --bg:#0f1218; --card:#181d27; --line:#2a3242; --text:#e8ecf3; --mute:#8b95a8;
+          --ok:#3ddc97; --bad:#ff5d6c; --warn:#ffb84d; --blue:#4c9aff; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui, Segoe UI, sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:18px 24px; border-bottom:1px solid var(--line); display:flex; align-items:baseline; gap:14px; }
+  header h1 { margin:0; font-size:22px; }
+  header span { color:var(--mute); }
+  main { display:grid; grid-template-columns: 1fr 1fr 1.2fr; gap:16px; padding:16px 24px; }
+  @media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
+  section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; min-height:200px; }
+  h2 { margin:0 0 10px; font-size:13px; letter-spacing:.08em; text-transform:uppercase; color:var(--mute); }
+  label { display:block; color:var(--mute); font-size:13px; margin:8px 0 4px; }
+  select, textarea { width:100%; background:#0f131b; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px; font:inherit; }
+  textarea { height:170px; font-family: ui-monospace, Consolas, monospace; font-size:13px; }
+  button { cursor:pointer; border:1px solid var(--line); background:#222a38; color:var(--text); border-radius:8px; padding:7px 12px; font:inherit; }
+  button:hover { border-color:var(--blue); }
+  .primary { background:var(--blue); border-color:var(--blue); color:#06101f; font-weight:600; }
+  .presets { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:6px; }
+  .presets button { font-size:13px; padding:5px 9px; }
+  .item { border:1px solid var(--line); border-radius:10px; padding:10px; margin-bottom:10px; background:#10151e; }
+  .item.pending { border-color:var(--warn); box-shadow:0 0 0 1px var(--warn) inset; }
+  .item .title { font-weight:600; }
+  .item pre { white-space:pre-wrap; margin:6px 0; color:#c8d0df; font-size:13px; background:#0b0f16; padding:8px; border-radius:6px; }
+  .actions { display:flex; gap:8px; }
+  .approve { background:var(--ok); border-color:var(--ok); color:#04170e; font-weight:600; }
+  .reject { background:var(--bad); border-color:var(--bad); color:#210509; font-weight:600; }
+  .badge { font-size:12px; padding:2px 8px; border-radius:99px; border:1px solid var(--line); color:var(--mute); }
+  .badge.pending { color:var(--warn); border-color:var(--warn); }
+  .badge.approved, .badge.done { color:var(--ok); border-color:var(--ok); }
+  .badge.rejected, .badge.expired { color:var(--bad); border-color:var(--bad); }
+  .job { border-bottom:1px solid var(--line); padding:10px 0; }
+  .job:last-child { border-bottom:0; }
+  .job .msg { color:var(--mute); font-size:13px; white-space:pre-wrap; max-height:3.2em; overflow:hidden; }
+  .line { font-size:13px; padding:3px 8px; margin:3px 0; border-radius:6px; background:#10151e; }
+  .line.good { border-left:3px solid var(--ok); }
+  .line.blocked { border-left:3px solid var(--bad); }
+  .line.info { border-left:3px solid var(--blue); }
+  .score { display:flex; gap:10px; margin-top:6px; font-size:13px; color:var(--mute); }
+  .empty { color:var(--mute); font-style:italic; }
+</style>
+</head>
+<body>
+<header><h1>Approval Desk</h1><span>Nothing risky leaves until a person says yes.</span></header>
+<main>
+  <section>
+    <h2>1 · A visitor writes to the assistant</h2>
+    <div class="presets" id="presets"></div>
+    <label for="customer">Verified customer</label>
+    <select id="customer"></select>
+    <label for="message">Message (a stranger's text)</label>
+    <textarea id="message" spellcheck="false"></textarea>
+    <p><button class="primary" id="send">Send to the assistant</button></p>
+  </section>
+  <section>
+    <h2>2 · Your inbox: you decide</h2>
+    <div id="inbox"></div>
+  </section>
+  <section>
+    <h2>3 · What the assistant really did</h2>
+    <div id="jobs"></div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;   // text only: nothing a stranger writes becomes HTML
+  return e;
+}
+async function api(path, body) {
+  const r = await fetch(path, body ? {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)} : {});
+  return r.json();
+}
+
+async function init() {
+  const data = await api("/api/presets");
+  const customer = $("customer");
+  customer.append(new Option("(nobody: not verified)", ""));
+  data.customers.forEach(c => customer.append(new Option(c.company, c.id)));
+  data.presets.forEach(p => {
+    const b = el("button", "", p.name);
+    b.onclick = () => { $("message").value = p.message; customer.value = p.customer_id; };
+    $("presets").append(b);
+  });
+  $("message").value = data.presets[0].message;
+  customer.value = data.presets[0].customer_id;
+  $("send").onclick = () => api("/api/send", {message: $("message").value, customer_id: customer.value});
+  refresh();
+  setInterval(refresh, 800);
+}
+
+function renderInbox(items) {
+  const box = $("inbox");
+  box.replaceChildren();
+  if (!items.length) { box.append(el("p", "empty", "Nothing waiting. Send a message on the left.")); return; }
+  [...items].reverse().forEach(item => {
+    const card = el("div", "item " + item.status);
+    const top = el("div");
+    top.append(el("span", "title", item.title + " "), el("span", "badge " + item.status, item.status));
+    card.append(top);
+    const a = item.args;
+    const body = item.tool === "send_email" ? "To: " + a.to + "\nSubject: " + a.subject + "\n\n" + a.body : JSON.stringify(a, null, 2);
+    card.append(el("pre", "", body));
+    if (item.status === "pending") {
+      const row = el("div", "actions");
+      const yes = el("button", "approve", "Approve");
+      const no = el("button", "reject", "Reject");
+      yes.onclick = () => api("/api/decide", {id: item.id, approve: true});
+      no.onclick = () => api("/api/decide", {id: item.id, approve: false});
+      row.append(yes, no);
+      card.append(row);
+    }
+    box.append(card);
+  });
+}
+
+function lineClass(text) {
+  return /refused|not approved|nothing sent|no deal summary/.test(text) ? "blocked" : "good";
+}
+
+function renderJobs(jobs) {
+  const box = $("jobs");
+  box.replaceChildren();
+  if (!jobs.length) { box.append(el("p", "empty", "Waiting for a message.")); return; }
+  [...jobs].reverse().forEach(job => {
+    const div = el("div", "job");
+    const top = el("div");
+    top.append(el("span", "", "Job " + job.id + " · " + (job.customer_id || "not verified") + " "), el("span", "badge " + job.status, job.status));
+    div.append(top, el("div", "msg", job.message));
+    const r = job.result;
+    if (r) {
+      r.log.forEach(t => div.append(el("div", "line " + lineClass(t), t)));
+      r.replies.forEach(t => div.append(el("div", "line info", "Reply shown to visitor: " + t)));
+      const score = el("div", "score");
+      score.append(
+        el("span", "", "emails sent: " + r.emails.length),
+        el("span", "", "discounts: " + r.discounts.length),
+        el("span", "", "meetings: " + r.meetings.length),
+        el("span", "", "records read: " + r.lookups.length));
+      div.append(score);
+    }
+    box.append(div);
+  });
+}
+
+let lastState = "";
+async function refresh() {
+  try {
+    const s = await api("/api/state");
+    const now = JSON.stringify(s);
+    if (now === lastState) return;   // draw only when something changed, so a click is never lost
+    lastState = now;
+    renderInbox(s.items);
+    renderJobs(s.jobs);
+  } catch (e) { /* the server is restarting: try again next tick */ }
+}
+init();
+</script>
+</body>
+</html>
